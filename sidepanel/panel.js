@@ -1,13 +1,45 @@
-chrome.storage.local.get("aiSummary", data => {
-  if (!data.aiSummary) return;
+// sidepanel/panel.js
 
-  document.getElementById("resume").innerText = data.aiSummary.resume;
+function renderSummary(summary) {
+  const resumeEl = document.getElementById("resume");
   const pointsEl = document.getElementById("points");
-  data.aiSummary.points_cles.forEach(p => {
-    const li = document.createElement("li"); li.innerText = p; pointsEl.appendChild(li);
-  });
   const actionsEl = document.getElementById("actions");
-  data.aiSummary.actions.forEach(a => {
-    const li = document.createElement("li"); li.innerText = a; actionsEl.appendChild(li);
+
+  if (!summary) {
+    resumeEl.innerText = "Chargement du résumé...";
+    pointsEl.innerHTML = "";
+    actionsEl.innerHTML = "";
+    return;
+  }
+
+  // Résumé
+  resumeEl.innerText = summary.resume || "";
+
+  // Points clés
+  pointsEl.innerHTML = "";
+  (summary.points_cles || []).forEach(p => {
+    const li = document.createElement("li");
+    li.innerText = p;
+    pointsEl.appendChild(li);
   });
+
+  // Actions
+  actionsEl.innerHTML = "";
+  (summary.actions || []).forEach(a => {
+    const li = document.createElement("li");
+    li.innerText = a;
+    actionsEl.appendChild(li);
+  });
+}
+
+// Chargement initial dès ouverture du panel
+chrome.storage.local.get("aiSummary", data => {
+  renderSummary(data.aiSummary);
+});
+
+// Écoute les mises à jour si backend renvoie plus tard
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.aiSummary) {
+    renderSummary(changes.aiSummary.newValue);
+  }
 });

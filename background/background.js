@@ -1,57 +1,69 @@
-// Ouvre le Side Panel au clic sur l’icône
+// background/background.js
+
+// 🔹 Ouvrir le Side Panel au clic et injecter un résumé test
 chrome.action.onClicked.addListener((tab) => {
   if (tab.id) {
     chrome.sidePanel.open({ tabId: tab.id });
+
+    // TEST : mettre un résumé factice directement dans storage pour vérifier l'affichage
+    chrome.storage.local.set({
+      aiSummary: {
+        resume: "Résumé test affiché !",
+        points_cles: ["Point A", "Point B", "Point C"],
+        actions: ["Action 1", "Action 2", "Action 3"]
+      }
+    });
   }
 });
 
-// Service Worker MV3
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  
-  if (message.type === "meeting_ended") {
-    console.log("Meeting ended, preparing data for backend...");
-
-    chrome.storage.local.get(["transcript", "chatMessages", "meetingTitle"], (data) => {
-      const payload = {
-        meetingTitle: data.meetingTitle,
-        transcript: data.transcript,
-        chat: data.chatMessages
-      };
-
-      fetch("http://localhost:3000/process", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      })
-      .then(res => res.json())
-      .then(responseJSON => {
-        chrome.storage.local.set({ aiSummary: responseJSON });
-        sendResponse({ success: true });
-      })
-      .catch(err => {
-        console.error(err);
-        sendResponse({ success: false });
+// 🔹 Écoute messages des content scripts
+chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
+  // Démarrer capture audio
+  if (message.type === "start_audio_capture") {
+    if (!await chrome.offscreen.hasDocument()) {
+      await chrome.offscreen.createDocument({
+        url: "offscreen.html",
+        reasons: ["USER_MEDIA"],
+        justification: "Capture audio Google Meet"
       });
-    });
-
-    return true; // async
+    }
+    sendResponse({ success: true });
+    return true;
   }
 
-  if (message.type === "audio_ready") {
-    console.log("Audio file ready, sending to backend...");
+  // Fin de réunion
+  if (message.type === "meeting_ended") {
+    chrome.storage.local.get(["transcript", "chatMessages", "meetingTitle"], async (data) => {
+      const formData = new FormData();
+      formData.append("meetingTitle", data.meetingTitle || "");
+      formData.append("transcript", data.transcript || "");
+      formData.append("chat", JSON.stringify(data.chatMessages || []));
 
+      try {
+        const res = await fetch("http://localhost:3000/process", { method: "POST", body: formData });
+        const json = await res.json();
+        chrome.storage.local.set({ aiSummary: json });
+        sendResponse({ success: true });
+      } catch (err) {
+        console.error("Erreur backend (meeting_ended):", err);
+        sendResponse({ success: false });
+      }
+    });
+    return true;
+  }
+
+  // Audio prêt
+  if (message.type === "audio_ready") {
     const formData = new FormData();
     formData.append("audio", message.audioBlob, "meeting_audio.webm");
 
-    fetch("http://localhost:3000/process", {
-      method: "POST",
-      body: formData
-    })
-    .then(res => res.json())
-    .then(responseJSON => {
-      console.log("Audio processed:", responseJSON);
-      chrome.storage.local.set({ aiSummary: responseJSON });
-    })
-    .catch(err => console.error("Audio processing failed:", err));
+    try {
+      const res = await fetch("http://localhost:3000/process", { method: "POST", body: formData });
+      const json = await res.json();
+      chrome.storage.local.set({ aiSummary: json });
+      console.log("Résumé IA reçu (audio)", json);
+    } catch (err) {
+      console.error("Erreur backend (audio):", err);
+    }
   }
 });

@@ -1,21 +1,32 @@
 import OpenAI from "openai";
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY
-});
+
+let openai = null;
+
+if (process.env.OPENAI_API_KEY) {
+  openai = new OpenAI({
+    apiKey: process.env.OPENAI_API_KEY
+  });
+}
+
 export async function summarizeTranscript(transcript, chat) {
+  if (!openai) {
+    throw new Error("IA indisponible (pas de clé API)");
+  }
+
   const prompt = `
 Tu es un assistant IA pour générer un compte rendu structuré de réunion.
-Voici la transcription de la réunion :
+
+Transcription :
 ${transcript}
 
-Voici le chat :
-${chat ? JSON.stringify(chat) : "aucun chat"}
+Chat :
+${chat ? JSON.stringify(chat) : "aucun"}
 
-Réponds au format JSON :
+Format JSON :
 {
   "resume": "...",
-  "points_cles": ["..."],
-  "actions": ["..."]
+  "points_cles": [],
+  "actions": []
 }
 `;
 
@@ -27,9 +38,5 @@ Réponds au format JSON :
 
   const text = completion.choices[0].message.content;
 
-  try {
-    return JSON.parse(text);
-  } catch {
-    return { resume: text, points_cles: [], actions: [] };
-  }
+  return JSON.parse(text);
 }
